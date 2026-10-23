@@ -1275,8 +1275,8 @@
         client = new RetellWebClient();
       }
 
-      elements.statusEl.textContent = client ? 'Offline' : 'Voice unavailable';
-      elements.statusEl.className = client ? 'offline' : 'offline';
+      elements.statusEl.textContent = client ? 'Ready to talk' : 'Voice unavailable';
+      elements.statusEl.className = client ? 'online' : 'offline';
       elements.callButton.disabled = !client;
 
     } catch (error) {
@@ -1295,8 +1295,8 @@
         elements.callText.textContent = 'Start to call';
         elements.callIcon.innerHTML = createIcon('Phone');
         setOrbState('idle');
-        elements.statusEl.textContent = 'Offline';
-        elements.statusEl.className = 'offline';
+        elements.statusEl.textContent = 'Ready to talk';
+        elements.statusEl.className = 'online';
         stopTimer();
       }
       // Panel reveal close: add .is-closing, remove data-open after transition
@@ -1506,8 +1506,8 @@
         }
       } else {
         // Reset UI immediately — don't wait for call_ended event
-        elements.statusEl.textContent = 'Offline';
-        elements.statusEl.className = 'offline';
+        elements.statusEl.textContent = 'Ready to talk';
+        elements.statusEl.className = 'online';
         isCallActive = false;
         elements.callButton.className = 'start';
         elements.callButton.disabled = false;
@@ -1540,8 +1540,8 @@
       client.on('call_ended', () => {
         // Guard: if user already clicked End Call, UI is already reset
         if (!isCallActive) return;
-        elements.statusEl.textContent = 'Offline';
-        elements.statusEl.className = 'offline';
+        elements.statusEl.textContent = 'Ready to talk';
+        elements.statusEl.className = 'online';
         isCallActive = false;
         elements.callButton.className = 'start';
         elements.callButton.disabled = false;

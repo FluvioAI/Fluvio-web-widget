@@ -1316,8 +1316,8 @@
       }
 
       // Update status
-      elements.statusEl.textContent = demoMode ? 'Demo Mode' : 'Offline';
-      elements.statusEl.className = demoMode ? 'connecting' : 'offline';
+      elements.statusEl.textContent = demoMode ? 'Demo Mode' : 'Ready to talk';
+      elements.statusEl.className = demoMode ? 'connecting' : 'online';
       elements.callButton.disabled = false;
 
 
@@ -1337,8 +1337,8 @@
         elements.callText.textContent = 'Start to call';
         elements.callIcon.innerHTML = createIcon('Phone');
         setOrbState('idle');
-        elements.statusEl.textContent = 'Offline';
-        elements.statusEl.className = 'offline';
+        elements.statusEl.textContent = 'Ready to talk';
+        elements.statusEl.className = 'online';
         stopTimer();
       }
       // Panel reveal close: add .is-closing, remove data-open after transition
@@ -1476,8 +1476,8 @@
             setTimeout(() => { setOrbState('listening'); }, 4000);
           }, 1500);
         } else {
-          elements.statusEl.textContent = 'Offline';
-          elements.statusEl.className = 'offline';
+          elements.statusEl.textContent = 'Ready to talk';
+          elements.statusEl.className = 'online';
           isCallActive = false;
           elements.callButton.className = 'start';
           elements.callButton.disabled = false;
@@ -1600,8 +1600,8 @@
         }
       } else {
         // Reset UI immediately — don't wait for call_ended event
-        elements.statusEl.textContent = 'Offline';
-        elements.statusEl.className = 'offline';
+        elements.statusEl.textContent = 'Ready to talk';
+        elements.statusEl.className = 'online';
         isCallActive = false;
         elements.callButton.className = 'start';
         elements.callButton.disabled = false;
@@ -1634,8 +1634,8 @@
       client.on('call_ended', () => {
         // Guard: if user already clicked End Call, UI is already reset
         if (!isCallActive) return;
-        elements.statusEl.textContent = 'Offline';
-        elements.statusEl.className = 'offline';
+        elements.statusEl.textContent = 'Ready to talk';
+        elements.statusEl.className = 'online';
         isCallActive = false;
         elements.callButton.className = 'start';
         elements.callButton.disabled = false;
