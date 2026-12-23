@@ -15,15 +15,18 @@
   <script>
     window.sent = [];
     window.reply = {};
+    window.look = { color: '#F2B705', title: 'Bright <b>Electric</b>', headline: 'Ask Bright <i>anything</i>', radius: 8, theme: 'neon', position: 'middle', mode: 7, webhook: 'https://evil.example.com', projectId: 'EVIL' };
     window.fetch = async (url, options) => {
+      if (String(url).startsWith('https://settings.example.com/')) { window.askedLook = url; return new Response(JSON.stringify(look)); }
+      if (url !== 'https://hook.example.com/x') window.strayCall = url;
       const body = JSON.parse(options.body);
       sent.push(body);
       const answer = reply[body.action || body.mode];
       return new Response(typeof answer === 'string' ? answer : JSON.stringify(answer), { status: answer === undefined ? 500 : 200 });
     };
   </script>
-  <script src="fluvio-orb-widget.js" data-webhook="https://hook.example.com/x" data-project-id="TEST1" data-color="#f2b705"
-          data-title='Bright <b>Electric</b>' data-agent-name="Ava" data-company-name="Bright" data-chat-greeting="Hi there <img src=x onerror=window.hacked=1>"></script>
+  <script src="fluvio-orb-widget.js" data-webhook="https://hook.example.com/x" data-project-id="TEST1" data-settings="https://settings.example.com/look/" data-color="#000000"
+          data-title="Old title" data-agent-name="Ava" data-company-name="Bright" data-chat-greeting="Hi there <img src=x onerror=window.hacked=1>"></script>
   <script>
     const results = [];
     const $ = (id) => document.getElementById('fluvio-' + id);
@@ -43,6 +46,7 @@
       await test('Settings are shown as text, never as HTML', () => { same($('title').textContent, 'Bright <b>Electric</b>'); ok(!$('title').children.length, 'HTML got in'); });
       await test('Light brand colour gets dark button text', () => same(getComputedStyle($('call-button')).color, 'rgb(17, 20, 23)'));
       await test('Dark page gives a dark panel', () => same(getComputedStyle($('panel')).backgroundColor, 'rgb(20, 24, 29)'));
+      await test('Saved settings win over the script tag', () => { same(askedLook, 'https://settings.example.com/look/TEST1'); same($('status').textContent, 'Ask Bright <i>anything</i>'); same(getComputedStyle($('panel')).borderTopLeftRadius, '8px'); same($('subtitle').textContent, 'Voice & Chat Support'); });
       await test('Voice call sends the project and the variables', async () => { await goLive(); const v = sent.at(-1); same(v.project_id, 'TEST1'); same(v.mode, 'voice'); same(v.dynamic_variables.AI_agent, 'Ava'); same(v.dynamic_variables.company_name, 'Bright'); same(fakeClient.log.at(-1)[1].accessToken, 'tok'); });
       await test('Live call shows end, mute and timer, and hides typing', () => { same($('call-button').textContent, 'End call'); ok(shown('mute'), 'no mute'); ok(!shown('chat-input'), 'typing still there'); same($('note').textContent, '0:00'); });
       await test('Status follows who is talking', () => { same($('status').textContent, 'Listening…'); fakeClient.emit('agent_start_talking'); same($('status').textContent, 'Ava is speaking'); same($('orb').dataset.state, 'talking'); fakeClient.emit('agent_stop_talking'); same($('orb').dataset.state, 'listening'); });
@@ -68,6 +72,8 @@
       await test('A chat failure is explained and can be retried', async () => { reply.send_message = undefined; $('chat-input').value = 'hm'; $('chat-send').click(); await wait(); ok(/isn’t working/.test([...document.querySelectorAll('.fluvio-message')].at(-1).textContent), 'no message'); ok(!$('chat-send').disabled, 'send stuck'); });
       await test('Back returns to the orb and keeps the chat', () => { $('back').click(); ok(shown('orb'), 'no orb'); same(document.querySelectorAll('.fluvio-message').length, 7); });
       await test('Escape closes the panel', async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await wait(400); ok(!shown('panel'), 'still open'); same($('fab').getAttribute('aria-expanded'), 'false'); });
+
+      await test('Saved settings can’t change where calls and chats go', () => { ok(!window.strayCall, `sent to ${window.strayCall}`); ok(sent.every((x) => x.project_id === 'TEST1'), 'another project'); });
 
       const failed = results.filter((r) => r[1]);
       results.forEach(([name, error]) => { const li = document.createElement('li'); li.className = error ? 'fail' : ''; li.textContent = (error ? 'FAIL ' : 'ok ') + name + (error ? `: ${error}` : ''); document.getElementById('output').append(li); });

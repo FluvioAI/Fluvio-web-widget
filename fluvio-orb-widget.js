@@ -3,10 +3,12 @@
  * Separate from fluvio-universal-widget-v2.js, which client websites load. Same webhook contract.
  *
  * Usage:
- * <script src="https://your-domain.com/fluvio-orb-widget.js"
- *         data-webhook="https://hook.us2.make.com/your-webhook"
- *         data-project-id="your_project_id"
- *         data-color="#0b7285"></script>
+ * <script src="https://fluvioai.github.io/Fluvio-web-widget/fluvio-orb-widget.js" data-project-id="your_project_id" async></script>
+ *
+ * The look and the wording come from the Web Widget page of the FluvioAI dashboard. What is saved there wins over the
+ * attributes below, which are the fallback for an agent with nothing saved, or when the dashboard can't be reached.
+ *   data-webhook   the agent's web call and chat address. Default: FluvioAI's own.
+ *   data-settings  where the saved settings are read. "off" uses the attributes alone.
  *
  * Look (all optional):
  *   data-color   brand colour, #rgb or #rrggbb. Text and icon colours are chosen so they stay readable.
@@ -22,8 +24,13 @@
   const currentScript = document.currentScript || document.querySelector('script[src*="fluvio-orb-widget"]');
   const attr = (name, fallback = '') => currentScript?.getAttribute('data-' + name) || fallback;
 
+  // Both are public: every page with a widget shows them
+  const WEBHOOK = 'https://hook.us2.make.com/8inld3fbsnclj96ucur12awsbyjmsxb5';
+  const SETTINGS = 'https://fluvioai-dashboard.onrender.com/widget/look/';
+
   const config = {
-    webhook:        attr('webhook'),
+    webhook:        attr('webhook', WEBHOOK),
+    settings:       attr('settings', SETTINGS),
     projectId:      attr('project-id'),
     color:          normalizeHex(attr('color')) || '#347d9b',
     theme:          attr('theme', 'auto'),
@@ -46,8 +53,7 @@
     greeting:       attr('greeting'),
     chatGreeting:   attr('chat-greeting'),
   };
-  const hasVoice = config.mode !== 'chat';
-  const hasChat = config.mode !== 'voice';
+  let hasVoice, hasChat; // set in init(), once the saved settings are in
 
   // One Fluvio widget per page, whichever version loads first
   if (window.FluvioWidgetLoaded) {
@@ -130,7 +136,7 @@
     return false;
   }
 
-  const shades = orbShades(config.color);
+  let shades;
 
   function themeVars() {
     const dark = pageIsDark();
@@ -748,10 +754,51 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
     }
   }
 
-  function init() {
+  // ── Saved settings ──────────────────────────────────────────────────────────
+  // Checked like anything else from the network: a value that isn't usable is left as it was.
+  function applyLook(look) {
+    if (!look || typeof look !== 'object') return;
+    const oneOf = (name, options) => { if (options.includes(look[name])) config[name] = look[name]; };
+    config.color = normalizeHex(look.color) || config.color;
+    oneOf('theme', ['auto', 'light', 'dark']);
+    oneOf('position', POSITIONS);
+    oneOf('fabStyle', ['pill', 'circle']);
+    oneOf('mode', ['dual', 'voice', 'chat']);
+    if (Number.isFinite(look.radius)) config.radius = Math.min(28, Math.max(0, Math.round(look.radius)));
+    for (const name of ['title', 'subtitle', 'headline', 'fabText', 'chatGreeting', 'agentName']) {
+      if (typeof look[name] === 'string') config[name] = look[name].trim().slice(0, 300);
+    }
+  }
+
+  // Waits briefly for the saved settings rather than flash the wrong colour. The last ones read are kept in the
+  // visitor's browser, so on later pages the wait is shorter and an outage doesn't change the look.
+  async function loadLook() {
+    if (config.settings === 'off' || !isValidWebhookUrl(config.settings)) return;
+    const key = 'fluvio-look-' + config.projectId;
+    let kept = null;
+    try { kept = JSON.parse(localStorage.getItem(key)); } catch { /* storage is blocked or unreadable */ }
+    const fresh = (async () => {
+      const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 15000);
+      try {
+        const response = await fetch(config.settings + encodeURIComponent(config.projectId), { signal: abort.signal, credentials: 'omit' });
+        if (!response.ok) return null;
+        const look = await response.json();
+        try { localStorage.setItem(key, JSON.stringify(look)); } catch { /* as above */ }
+        return look;
+      } catch { return null; } finally { clearTimeout(timer); }
+    })();
+    const soon = await Promise.race([fresh, new Promise((resolve) => setTimeout(resolve, kept ? 700 : 2500, null))]);
+    applyLook(soon || kept);
+  }
+
+  async function init() {
     if (!isValidWebhookUrl(config.webhook)) { console.error('Fluvio Widget: data-webhook must be a valid https:// URL'); return; }
     if (!config.projectId) { console.error('Fluvio Widget: data-project-id is required'); return; }
     try {
+      await loadLook();
+      hasVoice = config.mode !== 'chat';
+      hasChat = config.mode !== 'voice';
+      shades = orbShades(config.color);
       injectStyles();
       initializeWidget(createWidget());
     } catch (error) {

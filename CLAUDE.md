@@ -44,6 +44,7 @@ The redesigned floating widget. All new work goes here. The original `fluvio-uni
 Separate file: client websites load the other four, so those and their addresses must not change for this work. Same webhook contract and Retell loading as v2.
 - One start screen (orb, headline, talk button, message box) instead of tabs. `render()` derives everything visible from `view`, `call`, `voiceReady` and `muted`; `resetCall()` is the only way back to the start screen.
 - Orb is a WebGL shader in four shades of `data-color` (no other hue), with a CSS gradient fallback. It draws only while visible.
+- Install: one line with only `data-project-id`. The look and wording are saved on the FluvioAI dashboard's Web Widget page; `loadLook()` reads them from `data-settings` (default: the dashboard's `/widget/look/<id>`) before anything is drawn, and they win over the attributes. They can never change the webhook or the project. The dashboard's preview repeats this file's colour sums, so change both together.
 - Extra settings: `data-theme` (`auto | light | dark`), `data-font`, `data-radius` (0-28), `data-headline`. `auto` follows the page's own background. Text and icon colours are chosen by contrast.
 - Tests: `orb-widget-tests.html` (needs a local server, for example `npx http-server`). It uses stand-ins for Retell and the webhook, so it proves the logic but not a real call.
 
