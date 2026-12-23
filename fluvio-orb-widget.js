@@ -772,6 +772,7 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
 
   // Waits briefly for the saved settings rather than flash the wrong colour. The last ones read are kept in the
   // visitor's browser, so on later pages the wait is shorter and an outage doesn't change the look.
+  // The browser's own cache is skipped, so a colour just saved on the dashboard shows on the next refresh.
   async function loadLook() {
     if (config.settings === 'off' || !isValidWebhookUrl(config.settings)) return;
     const key = 'fluvio-look-' + config.projectId;
@@ -780,14 +781,14 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
     const fresh = (async () => {
       const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 15000);
       try {
-        const response = await fetch(config.settings + encodeURIComponent(config.projectId), { signal: abort.signal, credentials: 'omit' });
+        const response = await fetch(config.settings + encodeURIComponent(config.projectId), { signal: abort.signal, credentials: 'omit', cache: 'no-cache' });
         if (!response.ok) return null;
         const look = await response.json();
         try { localStorage.setItem(key, JSON.stringify(look)); } catch { /* as above */ }
         return look;
       } catch { return null; } finally { clearTimeout(timer); }
     })();
-    const soon = await Promise.race([fresh, new Promise((resolve) => setTimeout(resolve, kept ? 700 : 2500, null))]);
+    const soon = await Promise.race([fresh, new Promise((resolve) => setTimeout(resolve, kept ? 1500 : 2500, null))]);
     applyLook(soon || kept);
   }
 
