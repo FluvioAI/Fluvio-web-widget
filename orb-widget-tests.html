@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fluvio Orb Widget: test suite</title>
+  <!-- The call software and the webhook are stand-ins, so the tests make no real call or chat -->
+  <script type="importmap">{"imports":{"https://esm.sh/retell-client-js-sdk@3.0.2?deps=livekit-client@2.5.1":"data:text/javascript,export class RetellWebClient{constructor(){this.h={};this.log=[];window.fakeClient=this}on(e,f){this.h[e]=f}emit(e,x){this.h[e]?.(x)}async startCall(o){this.log.push(['start',o]);if(window.failCall)throw new Error('nope')}stopCall(){this.log.push(['stop'])}mute(){this.log.push(['mute'])}unmute(){this.log.push(['unmute'])}}"}}</script>
+  <style>body { font: 14px/1.5 system-ui, sans-serif; background: #0f1117; color: #e5e7eb; padding: 24px; } li.fail { color: #f87171; }</style>
+</head>
+<body>
+  <h1>Fluvio Orb Widget: test suite</h1>
+  <p id="summary">Running…</p>
+  <ul id="output"></ul>
+  <script>
+    window.sent = [];
+    window.reply = {};
+    window.fetch = async (url, options) => {
+      const body = JSON.parse(options.body);
+      sent.push(body);
+      const answer = reply[body.action || body.mode];
+      return new Response(typeof answer === 'string' ? answer : JSON.stringify(answer), { status: answer === undefined ? 500 : 200 });
+    };
+  </script>
+  <script src="fluvio-orb-widget.js" data-webhook="https://hook.example.com/x" data-project-id="TEST1" data-color="#f2b705"
+          data-title='Bright <b>Electric</b>' data-agent-name="Ava" data-company-name="Bright" data-chat-greeting="Hi there <img src=x onerror=window.hacked=1>"></script>
+  <script>
+    const results = [];
+    const $ = (id) => document.getElementById('fluvio-' + id);
+    const wait = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+    const ok = (value, what) => { if (!value) throw new Error(what); };
+    const same = (a, b) => ok(a === b, `expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
+    const shown = (id) => !!$(id).getClientRects().length && getComputedStyle($(id)).visibility === 'visible';
+    async function test(name, run) { try { await run(); results.push([name]); } catch (e) { results.push([name, e.message]); } }
+    const calls = (kind) => fakeClient.log.filter((x) => x[0] === kind).length;
+    const goLive = async () => { reply.voice = { access_token: 'tok', call_id: 'c1' }; $('call-button').click(); await wait(); fakeClient.emit('call_started'); await wait(); };
+
+    window.addEventListener('load', async () => {
+      await wait(400);
+      await test('Starts closed, with a launcher', () => { ok(shown('fab'), 'launcher missing'); ok(!shown('panel'), 'panel is open'); });
+      await test('Launcher sits in the bottom right corner', () => { const r = $('fab').getBoundingClientRect(); same(Math.round(document.documentElement.clientWidth - r.right), 20); same(Math.round(innerHeight - r.bottom), 20); });
+      await test('Opens on the orb, with talk and type together', async () => { $('fab').click(); await wait(400); ok(shown('panel') && shown('orb') && shown('call-button') && shown('chat-input'), 'something is missing'); ok(!shown('fab'), 'launcher still showing'); });
+      await test('Settings are shown as text, never as HTML', () => { same($('title').textContent, 'Bright <b>Electric</b>'); ok(!$('title').children.length, 'HTML got in'); });
+      await test('Light brand colour gets dark button text', () => same(getComputedStyle($('call-button')).color, 'rgb(17, 20, 23)'));
+      await test('Dark page gives a dark panel', () => same(getComputedStyle($('panel')).backgroundColor, 'rgb(20, 24, 29)'));
+      await test('Voice call sends the project and the variables', async () => { await goLive(); const v = sent.at(-1); same(v.project_id, 'TEST1'); same(v.mode, 'voice'); same(v.dynamic_variables.AI_agent, 'Ava'); same(v.dynamic_variables.company_name, 'Bright'); same(fakeClient.log.at(-1)[1].accessToken, 'tok'); });
+      await test('Live call shows end, mute and timer, and hides typing', () => { same($('call-button').textContent, 'End call'); ok(shown('mute'), 'no mute'); ok(!shown('chat-input'), 'typing still there'); same($('note').textContent, '0:00'); });
+      await test('Status follows who is talking', () => { same($('status').textContent, 'Listening…'); fakeClient.emit('agent_start_talking'); same($('status').textContent, 'Ava is speaking'); same($('orb').dataset.state, 'talking'); fakeClient.emit('agent_stop_talking'); same($('orb').dataset.state, 'listening'); });
+      await test('Sound alone also drives the orb, with a hold after quiet', async () => { fakeClient.emit('audio', new Float32Array(256).fill(0.1)); same($('orb').dataset.state, 'talking'); fakeClient.emit('audio', new Float32Array(256)); same($('orb').dataset.state, 'talking'); await wait(650); fakeClient.emit('audio', new Float32Array(256)); same($('orb').dataset.state, 'listening'); });
+      await test('Mute and unmute', () => { $('mute').click(); same(calls('mute'), 1); same($('mute').textContent, 'Unmute'); $('mute').click(); same(calls('unmute'), 1); });
+      await test('End call stops the call once and returns to the start', () => { const n = calls('stop'); $('call-button').click(); fakeClient.emit('call_ended'); same(calls('stop'), n + 1); same($('call-button').textContent, 'Talk to Ava'); ok(shown('chat-input'), 'typing missing'); });
+      await test('Call ended by the agent returns to the start', async () => { await goLive(); fakeClient.emit('call_ended'); same($('call-button').textContent, 'Talk to Ava'); });
+      await test('Closing the panel ends a live call', async () => { await goLive(); const n = calls('stop'); $('close').click(); same(calls('stop'), n + 1); await wait(400); ok(!shown('panel'), 'still open'); same(document.activeElement, $('fab')); });
+      await test('Cancelling while connecting never starts a call', async () => { $('fab').click(); const n = calls('start'); $('call-button').click(); same($('call-button').textContent, 'Cancel'); $('call-button').click(); await wait(); same(calls('start'), n); same($('call-button').textContent, 'Talk to Ava'); });
+      await test('A late call after cancelling is hung up', () => { const n = calls('stop'); fakeClient.emit('call_started'); same(calls('stop'), n + 1); same($('call-button').textContent, 'Talk to Ava'); });
+      await test('Gateway calls pass on the call id and turn sound on', async () => { reply.voice = { access_token: 't2', transport: 'gateway', call_id: 'c9', ice_servers: [{ urls: 'stun:x' }] }; $('call-button').click(); await wait(); const o = fakeClient.log.at(-1)[1]; same(o.transport, 'gateway'); same(o.callId, 'c9'); same(o.emitRawAudioSamples, true); same(o.iceServers.length, 1); $('call-button').click(); });
+      await test('A plain-text token still works', async () => { reply.voice = 'plain-token'; $('call-button').click(); await wait(); same(fakeClient.log.at(-1)[1].accessToken, 'plain-token'); $('call-button').click(); });
+      await test('A failed webhook shows a clear message and can be retried', async () => { reply.voice = undefined; $('call-button').click(); await wait(); same($('status').textContent, 'Couldn’t connect'); ok(!$('call-button').disabled, 'button stuck'); });
+      await test('An HTML error page is not used as a token', async () => { const n = calls('start'); reply.voice = '<html>error</html>'; $('call-button').click(); await wait(); same(calls('start'), n); same($('status').textContent, 'Couldn’t connect'); });
+      await test('A call error returns to the start', async () => { await goLive(); fakeClient.emit('error', new Error('boom')); same($('status').textContent, 'The call was interrupted'); same($('call-button').textContent, 'Talk to Ava'); });
+      await test('Empty messages are not sent', () => { const n = sent.length; $('chat-input').value = '   '; $('chat-send').click(); same(sent.length, n); ok(shown('orb'), 'left the start screen'); });
+      await test('Typing opens the chat, creates one session and shows the reply as text', async () => {
+        reply.create_session = { chat_id: 'chat7' }; reply.send_message = { messages: [{ role: 'user', content: 'x' }, { role: 'agent', content: '<i>Sure</i>' }] };
+        $('chat-input').value = 'Do you do repairs?'; $('chat-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })); ok(document.querySelector('.fluvio-typing'), 'no typing dots'); ok($('chat-send').disabled, 'send not disabled'); await wait();
+        const m = [...document.querySelectorAll('.fluvio-message')].map((x) => x.textContent); same(m.length, 3); same(m[1], 'Do you do repairs?'); same(m[2], '<i>Sure</i>'); same(sent.at(-1).chat_id, 'chat7'); same(sent.at(-2).action, 'create_session'); ok(!window.hacked, 'greeting ran as HTML'); ok(!$('chat-send').disabled, 'send stuck');
+      });
+      await test('A second message reuses the session', async () => { $('chat-input').value = 'And today?'; $('chat-send').click(); await wait(); same(sent.filter((x) => x.action === 'create_session').length, 1); same(document.querySelectorAll('.fluvio-message').length, 5); });
+      await test('A chat failure is explained and can be retried', async () => { reply.send_message = undefined; $('chat-input').value = 'hm'; $('chat-send').click(); await wait(); ok(/isn’t working/.test([...document.querySelectorAll('.fluvio-message')].at(-1).textContent), 'no message'); ok(!$('chat-send').disabled, 'send stuck'); });
+      await test('Back returns to the orb and keeps the chat', () => { $('back').click(); ok(shown('orb'), 'no orb'); same(document.querySelectorAll('.fluvio-message').length, 7); });
+      await test('Escape closes the panel', async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await wait(400); ok(!shown('panel'), 'still open'); same($('fab').getAttribute('aria-expanded'), 'false'); });
+
+      const failed = results.filter((r) => r[1]);
+      results.forEach(([name, error]) => { const li = document.createElement('li'); li.className = error ? 'fail' : ''; li.textContent = (error ? 'FAIL ' : 'ok ') + name + (error ? `: ${error}` : ''); document.getElementById('output').append(li); });
+      document.getElementById('summary').textContent = `${results.length - failed.length} of ${results.length} passed`;
+      document.body.dataset.done = failed.length;
+    });
+  </script>
+</body>
+</html>

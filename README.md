@@ -11,6 +11,7 @@ The Fluvio widget appears as a small floating button on your website. When a vis
 | File | Purpose |
 |------|---------|
 | `fluvio-universal-widget-v2.js` | The redesigned widget — pill FAB, animated orb, tab bar |
+| `fluvio-orb-widget.js` | New design with a glowing orb in the site's own colour (being tested, not on client sites) |
 | `fluvio-iframe-widget.js` | Same widget, optimised for embedding inside an `<iframe>` |
 | `fluvio-universal-widget.js` | Original widget — stable, in production |
 | `fluvio-button-widget.js` | Turns any existing button into an AI call button |

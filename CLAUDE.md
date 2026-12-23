@@ -8,7 +8,7 @@ A no-build, vanilla JavaScript embeddable widget project. No package.json, no bu
 
 ## Architecture
 
-Four independent IIFE widget scripts, each self-contained with no shared modules. There is no build step, so a change to one is never automatically mirrored to another.
+Five independent IIFE widget scripts, each self-contained with no shared modules. There is no build step, so a change to one is never automatically mirrored to another.
 
 ### `fluvio-universal-widget-v2.js` — Active development target
 The redesigned floating widget. All new work goes here. The original `fluvio-universal-widget.js` is NEVER modified.
@@ -39,6 +39,13 @@ The redesigned floating widget. All new work goes here. The original `fluvio-uni
 **Chat:** POST to `config.webhook` with `action: 'create_session' | 'send_message'`
 
 **Call timer:** `startTimer()` / `stopTimer()` — updates `#fluvio-timer` every second
+
+### `fluvio-orb-widget.js` — New design, not on client sites yet
+Separate file: client websites load the other four, so those and their addresses must not change for this work. Same webhook contract and Retell loading as v2.
+- One start screen (orb, headline, talk button, message box) instead of tabs. `render()` derives everything visible from `view`, `call`, `voiceReady` and `muted`; `resetCall()` is the only way back to the start screen.
+- Orb is a WebGL shader in four shades of `data-color` (no other hue), with a CSS gradient fallback. It draws only while visible.
+- Extra settings: `data-theme` (`auto | light | dark`), `data-font`, `data-radius` (0-28), `data-headline`. `auto` follows the page's own background. Text and icon colours are chosen by contrast.
+- Tests: `orb-widget-tests.html` (needs a local server, for example `npx http-server`). It uses stand-ins for Retell and the webhook, so it proves the logic but not a real call.
 
 ### `fluvio-universal-widget.js` — Original (do not modify)
 Stable production version. Leave untouched.
