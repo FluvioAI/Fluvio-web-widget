@@ -8,14 +8,15 @@ A no-build, vanilla JavaScript embeddable widget project. No package.json, no bu
 
 ## Architecture
 
-Five independent IIFE widget scripts, each self-contained with no shared modules. There is no build step, so a change to one is never automatically mirrored to another.
+Two IIFE scripts, each self-contained with no shared modules: the file that websites load, and the design it shows. There is no build step.
 
-### `fluvio-universal-widget-v2.js` — Active development target
+### `fluvio-universal-widget-v2.js` — The file on client websites
+
 The redesigned floating widget. Client websites load this file, so its address and its attributes must keep working.
 
 **Saved widgets:** `savedLook()` asks the dashboard for the agent's saved look (`/widget/look/<id>`, or `data-settings`). If one was saved (it has a `color`), `showSaved()` loads `fluvio-orb-widget.js` from the same folder with this tag's attributes and the look as `script.fluvioLook`, and nothing below runs. Otherwise, and whenever something fails, the old design is drawn as before. A tag with `data-mode="voice"` or `"chat"` keeps that. Tests: `old-install-tests.html` (needs a local server).
 
-The original `fluvio-universal-widget.js` is NEVER modified.
+Its own design, described below, shows only where no widget was saved for the agent yet, or when something can't be reached. New design work goes in `fluvio-orb-widget.js`.
 
 **Initialization flow:**
 1. Read config from `document.currentScript` data attributes at load time (synchronous, once — config cannot change after load)
@@ -53,18 +54,9 @@ Client websites get it through `fluvio-universal-widget-v2.js` once a widget was
 - `data-ui="off"` draws nothing and lets the page run the call and play the agent's voice (the AvatarLab demo): `window.FluvioCall` and the `fluvio-call` event, described at the top of the file. Muting the SDK relies on names inside the pinned SDK, so run `orb-call-tests.html?kind=gateway` and `?kind=livekit` whenever it changes: the real SDK, with a tone instead of an agent.
 - Tests: `orb-widget-tests.html` (needs a local server, for example `npx http-server`). It uses stand-ins for Retell and the webhook, so it proves the logic but not a real call.
 
-### `fluvio-universal-widget.js` — Original (do not modify)
-Stable production version. Leave untouched.
-
-### `fluvio-iframe-widget.js`
-Iframe-optimised side variant, for embedding the widget inside an `<iframe>`. Wraps the FAB and panel in a fixed `#fluvio-iframe-root` and pins the host body (`position: fixed`) so the iframe page never scrolls; children are positioned absolutely. Same webhook contract as v2, but it still contains the demo-mode simulation that v2 removed. Changes must be ported from v2 manually.
-
-### `fluvio-button-widget.js`
-Scans for `.fluvio-call-btn` elements and attaches voice-only call handlers. Uses the same webhook pattern, and loads the pinned Retell SDK (3.0.2, `?deps=livekit-client@2.5.1`) via dynamic `import()` from esm.sh, like v2. It forwards the webhook's `transport`, `call_id` and `ice_servers` to `startCall`. (The old unpkg/jsdelivr `.min.js` URLs 404 since SDK 3.x.) Lucide is still loaded from unpkg.
-
 ## Key Constraints
 
-- **No `window` globals assumed** — guards: `window.FluvioWidgetLoaded` (v1 + v2), `window.FluvioIframeWidgetLoaded`, `window.FluvioButtonLoaded`
+- **No `window` globals assumed** — guard: `window.FluvioWidgetLoaded`, shared by both files
 - **CSS is injected via `<style>` tag** — all styles in `injectStyles()` as template literal; brand color and orb palette interpolated at runtime
 - **`adjustPanelPosition()` writes inline position styles onto the panel** on every open/resize/scroll, overriding the position-variant CSS classes. Debounced with `requestAnimationFrame`.
 - **Dynamic variables** map from `data-*` attributes to snake_case keys for the Retell/Make.com backend
@@ -94,20 +86,16 @@ Scans for `.fluvio-call-btn` elements and attaches voice-only call handlers. Use
 | `data-chat-greeting` | — | Chat-specific greeting (overrides `data-greeting`) |
 | `data-fab-style` | `pill` | `pill` \| `circle` |
 
-Note: `data-demo` was removed from v2 in commit `b8e9c84`. It still exists in `fluvio-iframe-widget.js`.
-
 ## Testing
 
-Open test files directly in a browser — no server required.
+The pages need a local server, for example `npx http-server`.
 
 | File | Purpose |
 |------|---------|
-| `test-v2-widget.html` | Live demo of v2, with viewport/DPR/breakpoint diagnostics overlay |
-| `widget-tests.html` | Automated test suite (60 tests, 11 suites) |
-| `test-iframe.html` + `iframe-content.html` | Iframe scaling harness |
-| `test-button-widget.html` | Button widget demo |
-| `demo-widget.html` | Param-driven demo (loads the widget from the GitHub Pages URL) |
-| `index.html` | Interactive configuration tester — **targets v1, not v2** |
+| `old-install-tests.html` | Client websites: which design shows, with each answer the dashboard can give |
+| `orb-widget-tests.html` | The design in `fluvio-orb-widget.js` |
+| `orb-call-tests.html` | Calls with the real Retell software and a tone for an agent (`?kind=gateway`, `?kind=livekit`) |
+| `widget-tests.html` | The v2 file's own design (60 tests, 11 suites) |
 
 All tests in `widget-tests.html` must use `await test(...)` — the runner calls `renderResults()` after awaiting all tests, so a missing `await` silently drops a test from the report.
 
@@ -115,11 +103,9 @@ The suite targets a placeholder webhook, so network-dependent tests self-guard a
 
 ## Deployment
 
-Widget files are served as static assets (GitHub Pages or any CDN). No build step. Consumers embed via a single `<script>` tag with `data-` attributes.
+GitHub Pages serves `main`, and browsers keep the files for 10 minutes. So a push is on client websites at once, without another step. Never rename, move or delete `fluvio-universal-widget-v2.js` or `fluvio-orb-widget.js`.
 
-`vercel.json` serves the repo root as-is and sets `Cache-Control: public, max-age=31536000, immutable` on `*.js` — released widget files stay cached for a year, so updates reach consumers via manual file replacement rather than a build.
-
-Two git remotes are configured: `origin` (skhandor, personal) and `fluvioai` (the org repo GitHub Pages serves). Confirm which you are pushing to.
+The first version and the button and iframe widgets were removed on 2027-01-01 (Av). If a client still had one, replace their code with the one from the dashboard.
 
 ## Git Commits
 
