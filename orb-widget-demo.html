@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<!-- The live demo on the Web Widget page of the FluvioAI dashboard, which shows this page in a frame.
+     It runs the real fluvio-orb-widget.js with the look in this page's own address (after the #), so the dashboard can show changes before they are saved.
+     It is kept here and not on the dashboard's address, because the widget loads code from other sites and that must never run where people are signed in. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>FluvioAI widget demo</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { background: #eef1f3; font-family: system-ui, sans-serif; }
+  body.dark { background: #0b0d10; }
+  /* It opens at once after each change in the dashboard, and moves as usual once it is used. */
+  body.still #fluvio-panel, body.still #fluvio-fab { transition: none !important; }
+</style>
+</head>
+<body class="still">
+<script>
+  (function () {
+    let asked = {};
+    try { asked = JSON.parse(decodeURIComponent(location.hash.slice(1))) || {}; } catch { /* nothing usable */ }
+    const tell = (state) => { if (parent !== window) parent.postMessage({ fluvioDemo: state }, '*'); };
+    if (!/^[A-Za-z0-9_-]{3,40}$/.test(asked.project || '')) { tell('failed'); return; }
+    if (asked.site === 'dark') document.body.classList.add('dark');
+
+    // The widget asks the dashboard for the saved look. Here it gets the one being edited. The widget checks each value itself.
+    const real = window.fetch;
+    window.fetch = (url, options) => String(url).includes('/widget/look/') ? Promise.resolve(new Response(JSON.stringify(asked.look || {}), { headers: { 'Content-Type': 'application/json' } })) : real.call(window, url, options);
+
+    // Opening the widget must not take the cursor away from someone who is typing in the dashboard.
+    const focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {};
+    for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { HTMLElement.prototype.focus = focus; document.body.classList.remove('still'); }, { capture: true, once: true });
+
+    // Says when the widget is there, and when a call is on, so that the dashboard doesn't replace this page in the middle of one.
+    let there = false, last = '';
+    new MutationObserver(() => {
+      const fab = document.getElementById('fluvio-fab'), button = document.getElementById('fluvio-call-button');
+      if (!fab || !button) return;
+      if (!there) { there = true; if (asked.open) fab.click(); }
+      const now = (button.classList.contains('end') ? 'busy' : 'ready') + (fab.getAttribute('aria-expanded') === 'true' ? ' open' : '');
+      if (now !== last) { last = now; tell(now); }
+    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'aria-expanded'] });
+
+    const script = document.createElement('script');
+    script.src = 'fluvio-orb-widget.js';
+    script.setAttribute('data-project-id', asked.project);
+    script.onerror = () => tell('failed');
+    document.body.append(script);
+  })();
+</script>
+</body>
+</html>
