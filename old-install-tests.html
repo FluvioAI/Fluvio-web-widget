@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Old install tests: fluvio-universal-widget-v2.js with a saved widget</title>
+  <style>body { font: 14px/1.5 system-ui, sans-serif; padding: 24px; } iframe { width: 900px; height: 700px; border: 0; position: absolute; left: -2000px; } li.fail { color: #c00; }</style>
+</head>
+<body>
+  <h1>Old install tests</h1>
+  <p>Each test is a website of its own (a frame) with the tag that clients have. The dashboard, the webhook and the call software are stand-ins.</p>
+  <p id="summary">Running…</p>
+  <ul id="output"></ul>
+  <script>
+    const SAVED = { color: '#250d61', theme: 'light', radius: 22, position: 'bottom-left', fabStyle: 'pill', fabText: 'Talk to us', title: 'Saved title', subtitle: 'Saved line', headline: 'How can we help?', chatGreeting: '', mode: 'dual', agentName: 'Marissa' };
+    const run = Date.now().toString(36);
+    let n = 0;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const ok = (value, what) => { if (!value) throw new Error(what); };
+    const same = (a, b) => ok(a === b, `expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
+
+    // `dash` is what the dashboard does: an answer, a status, 'hang' or 'down'. `gone`: what is loaded in place of the new widget's file.
+    async function site({ dash, attrs = '', kept, gone = '', tags = 1 }) {
+      const id = `T${run}${n++}`, frame = document.createElement('iframe');
+      if (kept) localStorage.setItem(`fluvio-look-${id}`, JSON.stringify(kept));
+      const tag = `<script src="fluvio-universal-widget-v2.js" data-webhook="https://hook.example.com/client" data-project-id="${id}" data-title="Tag title" data-agent-name="Ava" data-company-name="Bright" ${attrs}><\/script>`;
+      frame.srcdoc = `<!DOCTYPE html><html><head><script type="importmap">{"imports":{"https://esm.sh/retell-client-js-sdk@3.0.2?deps=livekit-client@2.5.1":"data:text/javascript,export class RetellWebClient{on(){}startCall(o){window.started=o}stopCall(){}mute(){}unmute(){}}"}}<\/script></head><body style="background:#fff"><script>
+        window.sent = []; window.asked = 0; const dash = ${JSON.stringify(dash)};
+        window.fetch = async (url, o) => {
+          if (String(url).startsWith('https://fluvioai-dashboard.onrender.com/widget/look/')) { asked++; if (dash === 'hang') return new Promise(() => {}); if (dash === 'down') throw new TypeError('Failed to fetch'); return typeof dash === 'number' ? new Response('{}', { status: dash }) : new Response(JSON.stringify(dash)); }
+          sent.push([String(url), JSON.parse(o.body)]); return new Response(JSON.stringify({ access_token: 'tok', chat_id: 'c', messages: [] }));
+        };
+        ${gone ? `const src = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'src'); Object.defineProperty(HTMLScriptElement.prototype, 'src', { get: src.get, set(v) { src.set.call(this, String(v).replace(/^.*orb-widget.js/, '${gone}')); } });` : ''}
+      <\/script>${tag.repeat(tags)}</body></html>`;
+      document.body.append(frame);
+      const began = performance.now();
+      while (!frame.contentDocument?.getElementById('fluvio-fab') && performance.now() - began < 6000) await wait(30);
+      const took = performance.now() - began, w = frame.contentWindow, d = frame.contentDocument;
+      await wait(500);
+      const $ = (x) => d.getElementById('fluvio-' + x);
+      return { w, $, d, id, took, design: $('composer') ? 'new' : $('header-brand') ? 'old' : 'none', count: d.querySelectorAll('#fluvio-fab').length };
+    }
+
+    const TESTS = {
+      'Nothing saved: the old design, with the words of the tag': async () => { const s = await site({ dash: { agentName: 'Marissa' } }); same(s.design, 'old'); same(s.$('header-brand').textContent, 'Tag title'); ok(s.$('mode-selector'), 'no tabs'); },
+      'Agent the dashboard doesn’t know: the old design': async () => same((await site({ dash: {} })).design, 'old'),
+      'Saved: the new design with the saved look, asked for once': async () => { const s = await site({ dash: SAVED }); same(s.design, 'new'); same(s.count, 1); same(s.$('title').textContent, 'Saved title'); same(s.$('fab').style.getPropertyValue('--fl-brand'), '#250d61'); ok(s.$('fab').className.includes('bottom-left'), 'position'); same(s.w.asked, 1); },
+      'Saved: a call goes to the webhook and agent of the tag': async () => { const s = await site({ dash: { ...SAVED, webhook: 'https://evil.example.com', projectId: 'EVIL' } }); s.$('fab').click(); s.$('call-button').click(); await wait(100); const [url, body] = s.w.sent[0]; same(url, 'https://hook.example.com/client'); same(body.project_id, s.id); same(body.mode, 'voice'); same(body.dynamic_variables.company_name, 'Bright'); same(s.w.started.accessToken, 'tok'); },
+      'Nothing saved: a call works as before': async () => { const s = await site({ dash: {} }); s.$('fab').click(); s.$('call-button').click(); await wait(100); const [url, body] = s.w.sent[0]; same(url, 'https://hook.example.com/client'); same(body.project_id, s.id); same(body.dynamic_variables.AI_agent, 'Ava'); same(s.w.started.accessToken, 'tok'); },
+      'Voice-only website stays voice-only': async () => { const s = await site({ dash: SAVED, attrs: 'data-mode="voice"' }); same(s.design, 'new'); s.$('fab').click(); ok(s.$('composer').hidden, 'typing is offered'); },
+      'Chat-only website stays chat-only': async () => { const s = await site({ dash: SAVED, attrs: 'data-mode="chat"' }); same(s.design, 'new'); s.$('fab').click(); ok(s.$('actions').hidden, 'talking is offered'); },
+      'Saved as talk only: typing goes away': async () => { const s = await site({ dash: { ...SAVED, mode: 'voice' } }); s.$('fab').click(); ok(s.$('composer').hidden, 'typing is offered'); },
+      'An empty saved greeting keeps the one of the tag': async () => { const s = await site({ dash: SAVED, attrs: 'data-mode="chat" data-chat-greeting="Hi from Bright"' }); s.$('fab').click(); same(s.d.querySelector('.fluvio-message').textContent, 'Hi from Bright'); },
+      'Dashboard has an error: the old design': async () => same((await site({ dash: 503 })).design, 'old'),
+      'Dashboard can’t be reached: the old design': async () => same((await site({ dash: 'down' })).design, 'old'),
+      'Dashboard never answers: the old design within 3.5 seconds': async () => { const s = await site({ dash: 'hang' }); same(s.design, 'old'); ok(s.took < 3500, `${s.took} ms`); },
+      'Dashboard down, visitor was here before: still the saved look': async () => { const s = await site({ dash: 'down', kept: SAVED }); same(s.design, 'new'); same(s.$('title').textContent, 'Saved title'); },
+      'Dashboard says nothing is saved any more: the old design again': async () => same((await site({ dash: {}, kept: SAVED })).design, 'old'),
+      'The new widget’s file can’t be loaded: the old design': async () => { const s = await site({ dash: SAVED, gone: 'missing.js' }); same(s.design, 'old'); same(s.count, 1); },
+      'A cached copy of the new widget’s file from before: the old design': async () => { const s = await site({ dash: SAVED, gone: 'data:text/javascript,/* it saw that a widget was there, and stopped */' }); same(s.design, 'old'); same(s.count, 1); },
+      'An unusable answer: the old design': async () => { for (const dash of [[], 'text', null, { color: 7 }]) same((await site({ dash })).design, 'old'); },
+      'The tag twice on a page: one widget': async () => { for (const dash of [SAVED, {}]) same((await site({ dash, tags: 2 })).count, 1); },
+    };
+    (async () => {
+      const results = await Promise.all(Object.entries(TESTS).map(async ([name, t]) => { try { await t(); return [name]; } catch (e) { return [name, e.message]; } }));
+      document.getElementById('output').innerHTML = results.map(([name, e]) => `<li class="${e ? 'fail' : ''}">${e ? 'FAIL' : 'ok'} ${name}${e ? ': ' + e : ''}</li>`).join('');
+      const failed = results.filter(([, e]) => e).length;
+      document.getElementById('summary').textContent = failed ? `${failed} of ${results.length} failed` : `All ${results.length} passed`;
+      for (const k of Object.keys(localStorage)) if (k.startsWith('fluvio-look-T' + run)) localStorage.removeItem(k);
+      document.body.dataset.done = failed;
+    })();
+  </script>
+</body>
+</html>

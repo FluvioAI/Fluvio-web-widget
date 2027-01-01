@@ -1,6 +1,6 @@
 /**
  * Fluvio Orb Widget: voice and chat in one panel, with a glowing orb in the site's own colour.
- * Separate from fluvio-universal-widget-v2.js, which client websites load. Same webhook contract.
+ * Client websites load fluvio-universal-widget-v2.js, which shows this widget once one was saved for the agent. Same webhook contract.
  *
  * Usage:
  * <script src="https://fluvioai.github.io/Fluvio-web-widget/fluvio-orb-widget.js" data-project-id="your_project_id" async></script>
@@ -15,6 +15,13 @@
  *   data-theme   auto (default: follows the page background) | light | dark
  *   data-font    a font the page already loads. Default: the page's own font.
  *   data-radius  corner size in pixels, 0 to 28. Default 22.
+ *
+ * For a page that shows its own agent, such as an avatar:
+ *   data-ui      "off" draws nothing. The page starts and ends the call with window.FluvioCall.start() and .end(), and
+ *                hears about it from the 'fluvio-call' event on window. event.detail is { state, stream, message }:
+ *                ready (FluvioCall is there) | connecting | live | error | ended (always comes last, also after an error).
+ *                On live, stream is the agent's voice and the PAGE must play it: here it is silent. After a dropped
+ *                connection comes back, live can come again with a new stream.
  */
 
 (function() {
@@ -53,14 +60,17 @@
     greeting:       attr('greeting'),
     chatGreeting:   attr('chat-greeting'),
   };
+  const headless = attr('ui') === 'off';
+  const handed = currentScript?.fluvioLook; // the saved look, when fluvio-universal-widget-v2.js already read it and hands the page over
   let hasVoice, hasChat; // set in init(), once the saved settings are in
 
   // One Fluvio widget per page, whichever version loads first
-  if (window.FluvioWidgetLoaded) {
+  if (window.FluvioWidgetLoaded && !handed) {
     console.warn('Fluvio Widget already loaded');
     return;
   }
   window.FluvioWidgetLoaded = true;
+  if (handed) currentScript.fluvioTaken = true; // tells the other file not to draw its own
 
   function isValidWebhookUrl(url) {
     try {
@@ -372,7 +382,7 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
       </div>
       <div id="fluvio-footer"><a href="https://fluvio.ai" target="_blank" rel="noopener noreferrer" id="fluvio-branding">Powered by FluvioAI</a></div>
     `;
-    document.body.append(fab, panel);
+    if (!headless) document.body.append(fab, panel);
     const get = (id) => panel.querySelector('#fluvio-' + id);
     return {
       fab, panel, orb: get('orb'), header: get('header'), back: get('back'), close: get('close'), voice: get('voice'), status: get('status'), note: get('note'),
@@ -416,7 +426,46 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
     let sending = false;
     let timer = null;
 
+    let voice = null;           // the agent's voice, for the page that plays it (data-ui="off")
+    let voiceWait = null;
+
     const isOpen = () => el.panel.hasAttribute('data-open');
+
+    // ── For a page that shows its own agent ──
+    function tell(state, more) {
+      if (headless) window.dispatchEvent(new CustomEvent('fluvio-call', { detail: { state, stream: null, message: '', ...more } }));
+    }
+
+    // Retell plays the agent through an <audio> element it never hands out, so it is looked up inside the pinned SDK:
+    // check this again when RETELL_SDK_URL changes. It is muted, not removed: Chrome gives a remote voice to Web Audio
+    // only while an element plays it. The page gets a copy, so stopping that one leaves the call alone.
+    function takeVoice() {
+      const transport = client.transport;
+      const people = [...(transport?.room?.remoteParticipants?.values() || [])].flatMap((p) => [...p.trackPublications.values()]);
+      const elements = transport?.audioEl ? [transport.audioEl] : people.filter((p) => p.trackName === 'agent_audio').flatMap((p) => p.track?.attachedElements || []);
+      for (const element of elements) element.muted = true;
+      return elements.at(-1)?.srcObject?.getAudioTracks()[0]?.clone() || null;
+    }
+
+    function dropVoice() {
+      clearTimeout(voiceWait);
+      voice?.getTracks().forEach((track) => track.stop());
+      voice = null;
+    }
+
+    function shareVoice() {
+      const track = takeVoice(); // also before the call counts as live, so the SDK is never heard
+      if (!track) return;
+      if (call !== 'live') { track.stop(); return; }
+      dropVoice();
+      voice = new MediaStream([track]);
+      tell('live', { stream: voice });
+    }
+
+    function fail(message) {
+      if (call !== 'idle') tell('error', { message });
+      hangUp(message, 'Please try again.');
+    }
 
     function applyTheme() {
       const vars = themeVars();
@@ -453,12 +502,15 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
 
     // The one way back to the start screen, whoever ended the call
     function resetCall(status, note) {
+      const was = call;
+      dropVoice();
       attempt++;
       clearInterval(timer); timer = null;
       call = 'idle'; muted = false;
       orb.state('idle');
       say(status || config.headline, note === undefined ? idleNote() : note);
       render();
+      if (was !== 'idle') tell('ended');
     }
 
     function hangUp(status, note) {
@@ -604,6 +656,7 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
       const mine = ++attempt;
       const cancelled = () => mine !== attempt;
       call = 'connecting';
+      tell('connecting');
       say('Connecting…');
       render();
       try {
@@ -659,6 +712,7 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
         console.error('Call failed:', error);
         if (cancelled()) return;
         const blocked = error?.name === 'NotAllowedError';
+        tell('error', { message: blocked ? 'Microphone is blocked' : 'Couldn’t connect' });
         hangUp(blocked ? 'Microphone is blocked' : 'Couldn’t connect', blocked ? 'Allow the microphone in your browser, then try again.' : 'Please try again.');
       }
     }
@@ -679,7 +733,13 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
         agentTalking(false);
         startTimer();
         render();
+        if (headless) {
+          voiceWait = setTimeout(() => fail('The agent didn’t answer'), 20000);
+          shareVoice();
+        }
       });
+      // The SDK attaches its element right after this event
+      client.on('call_ready', () => { if (headless) queueMicrotask(shareVoice); });
       client.on('call_ended', () => { if (call !== 'idle') resetCall(); });
       client.on('agent_start_talking', () => agentTalking(true));
       client.on('agent_stop_talking', () => agentTalking(false));
@@ -699,7 +759,7 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
       });
       client.on('error', (error) => {
         console.error('[Fluvio Widget] Retell call error:', { code: error?.code, message: error?.message ?? String(error), status: error?.status, detail: error });
-        hangUp('The call was interrupted', 'Please try again.');
+        fail('The call was interrupted');
       });
     }
 
@@ -747,9 +807,14 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
         client = new RetellWebClient();
         bindClient();
         voiceReady = 'ready';
+        if (headless) {
+          window.FluvioCall = Object.freeze({ start() { if (call === 'idle') startCall(); }, end() { hangUp(); } });
+          tell('ready');
+        }
       }).catch((error) => {
         console.warn('Fluvio Widget: Voice SDK unavailable, voice calls disabled.', error.message);
         voiceReady = 'unavailable';
+        tell('error', { message: 'Voice calls couldn’t load' });
       }).then(() => { if (call === 'idle') el.note.textContent = idleNote(); render(); });
     }
   }
@@ -763,9 +828,11 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
     oneOf('theme', ['auto', 'light', 'dark']);
     oneOf('position', POSITIONS);
     oneOf('fabStyle', ['pill', 'circle']);
-    oneOf('mode', ['dual', 'voice', 'chat']);
+    // A website that was set up for one of the two keeps it: the other one may never have been set up for its agent.
+    if (!handed || !['voice', 'chat'].includes(attr('mode'))) oneOf('mode', ['dual', 'voice', 'chat']);
     if (Number.isFinite(look.radius)) config.radius = Math.min(28, Math.max(0, Math.round(look.radius)));
     for (const name of ['title', 'subtitle', 'headline', 'fabText', 'chatGreeting', 'agentName']) {
+      if (name === 'chatGreeting' && !look[name]) continue; // left empty: the website's own one, or the usual one
       if (typeof look[name] === 'string') config[name] = look[name].trim().slice(0, 300);
     }
   }
@@ -774,6 +841,7 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
   // visitor's browser, so on later pages the wait is shorter and an outage doesn't change the look.
   // The browser's own cache is skipped, so a colour just saved on the dashboard shows on the next refresh.
   async function loadLook() {
+    if (handed) { applyLook(handed); return; }
     if (config.settings === 'off' || !isValidWebhookUrl(config.settings)) return;
     const key = 'fluvio-look-' + config.projectId;
     let kept = null;
@@ -797,7 +865,7 @@ c+=(h(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c*e,e);}`;
     if (!config.projectId) { console.error('Fluvio Widget: data-project-id is required'); return; }
     try {
       await loadLook();
-      hasVoice = config.mode !== 'chat';
+      hasVoice = headless || config.mode !== 'chat';
       hasChat = config.mode !== 'voice';
       shades = orbShades(config.color);
       injectStyles();

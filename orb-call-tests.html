@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Fluvio Orb Widget: calls run by the page (data-ui="off")</title>
+</head>
+<body>
+  <h1>Calls run by the page</h1>
+  <p id="summary">Running…</p>
+  <ul id="output"></ul>
+  <!-- ?kind=gateway or ?kind=livekit. Retell's real SDK, but the webhook and Retell's server are stand-ins and the agent is a tone: no real call. -->
+  <script>
+    const kind = new URLSearchParams(location.search).get('kind') || 'gateway';
+    const events = [], played = [], peers = [], stray = [];
+    window.addEventListener('fluvio-call', (e) => events.push(e.detail));
+    const create = document.createElement.bind(document);
+    document.createElement = (name, ...rest) => { const node = create(name, ...rest); if (/^audio$/i.test(name)) played.push(node); return node; };
+    window.Audio = class extends Audio { constructor(...a) { super(...a); played.push(this); } };
+    const tone = () => { const ac = new AudioContext(), o = ac.createOscillator(), out = ac.createMediaStreamDestination(); ac.resume(); o.connect(out); o.start(); return out.stream; };
+    let webhook = true;
+    const realFetch = window.fetch;
+    window.fetch = async (url, options = {}) => {
+      url = String(url);
+      if (url === 'https://hook.example.com/x') return new Response(JSON.stringify({ access_token: 'token', call_id: 'c1', transport: kind, ice_servers: [{ urls: 'stun:127.0.0.1:9' }] }), { status: webhook ? 200 : 500 });
+      if (url.includes('/v1/webrtc/sessions')) {
+        if (options.method !== 'POST' || !/sessions$/.test(url)) return new Response('{}');
+        const pc = new RTCPeerConnection(), voice = tone();
+        peers.push(pc);
+        await pc.setRemoteDescription({ type: 'offer', sdp: JSON.parse(options.body).sdp });
+        pc.addTrack(voice.getAudioTracks()[0], voice);
+        await pc.setLocalDescription(await pc.createAnswer());
+        while (pc.iceGatheringState !== 'complete') await new Promise((r) => setTimeout(r, 20));
+        return new Response(JSON.stringify({ session_id: 's1', sdp: pc.localDescription.sdp }));
+      }
+      stray.push(url);
+      return new Response('', { status: 500 });
+    };
+  </script>
+  <script type="module">
+    let room;
+    if (kind === 'livekit') {
+      const { Room, RoomEvent, RemoteAudioTrack } = await import('https://esm.sh/livekit-client@2.5.1/es2022/livekit-client.mjs');
+      // Each room sets its own connect and disconnect, so these take their place for good
+      const replace = (name, value) => Object.defineProperty(Room.prototype, name, { get: () => value, set() {} });
+      replace('connect', async function () {
+        room = this;
+        this.localParticipant.setMicrophoneEnabled = async () => {};
+        this.join = () => {
+          const track = new RemoteAudioTrack(tone().getAudioTracks()[0], 'sid', { getStats: async () => new Map() });
+          const publication = { trackName: 'agent_audio', track };
+          this.remoteParticipants.set('agent', { trackPublications: new Map([['sid', publication]]) });
+          this.emit(RoomEvent.TrackSubscribed, track, publication, {});
+        };
+        if (window.early) this.join(); else setTimeout(this.join, 50);
+      });
+      replace('disconnect', async function () { this.emit(RoomEvent.Disconnected); });
+      window.WebSocket = class { constructor(url) { stray.push(url); throw new Error('no network in this test'); } };
+      window.dropped = () => room.emit(RoomEvent.Disconnected);
+      window.again = () => room.join();
+    }
+    const script = create('script');
+    Object.assign(script, { src: 'fluvio-orb-widget.js' });
+    Object.assign(script.dataset, { webhook: 'https://hook.example.com/x', projectId: 'TEST1', settings: 'off', ui: 'off' });
+    document.head.append(script);
+
+    const results = [];
+    const ok = (value, what) => { if (!value) throw new Error(what); };
+    const same = (a, b) => ok(a === b, `expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (done, what) => { for (let i = 0; i < 150; i++) { if (done()) return; await wait(100); } throw new Error('no ' + what + '; events: ' + states()); };
+    const states = () => events.map((e) => e.state).join(' ');
+    const loud = async (stream) => {
+      const ac = new AudioContext(), look = ac.createAnalyser(), data = new Float32Array(look.fftSize); await ac.resume();
+      ac.createMediaStreamSource(stream).connect(look);
+      let most = 0;
+      for (let i = 0; i < 20; i++) { await wait(100); look.getFloatTimeDomainData(data); most = Math.max(most, ...data.map(Math.abs)); }
+      await ac.close(); return most;
+    };
+    const live = async () => { events.length = 0; FluvioCall.start(); await until(() => events.at(-1)?.state === 'live', 'live'); return events.at(-1).stream; };
+    async function test(name, run) { try { await run(); results.push([name]); } catch (e) { results.push([name, e.message]); } }
+
+    await test('Says when it is ready', async () => { await until(() => window.FluvioCall, 'FluvioCall'); same(states(), 'ready'); });
+    await test('Draws nothing', () => ok(!document.querySelector('#fluvio-fab, #fluvio-panel'), 'the widget is on the page'));
+    let stream;
+    await test('Start: connecting, then live with the voice', async () => { stream = await live(); same(states(), 'connecting live'); same(stream.getAudioTracks().length, 1); });
+    await test('The page gets real sound', async () => { const l = await loud(stream); ok(l > 0.05, 'silent: ' + l); });
+    await test('Retell itself is silent, and still playing', () => { const on = played.filter((a) => a.srcObject); ok(on.length, 'no element'); ok(on.every((a) => a.muted && !a.paused), 'heard twice'); });
+    await test('Stopping the page’s stream leaves the call alone', async () => { stream.getTracks().forEach((t) => t.stop()); await wait(200); same(states(), 'connecting live'); same(played.filter((a) => a.srcObject).at(-1).srcObject.getAudioTracks()[0].readyState, 'live'); });
+    await test('End: ended, once', async () => { FluvioCall.end(); await wait(200); same(states(), 'connecting live ended'); });
+    await test('A second call works', async () => { const s = await live(); ok(await loud(s) > 0.05, 'silent'); ok(played.filter((a) => a.srcObject).every((a) => a.muted), 'heard twice'); });
+    await test('Start during a call does nothing', async () => { FluvioCall.start(); await wait(200); same(states(), 'connecting live'); });
+    if (kind === 'livekit') {
+      await test('A voice that comes back is sent again', async () => { const first = events.at(-1).stream; again(); await wait(200); same(states(), 'connecting live live'); ok(events.at(-1).stream !== first, 'same stream'); same(first.getTracks()[0].readyState, 'ended'); });
+      await test('A dropped connection ends it', async () => { dropped(); await wait(200); same(states(), 'connecting live live ended'); });
+      await test('An agent who is there first is heard too', async () => { window.early = true; ok(await loud(await live()) > 0.05, 'silent'); same(states(), 'connecting live'); ok(played.filter((a) => a.srcObject).every((a) => a.muted), 'heard twice'); });
+    }
+    FluvioCall.end();
+    await test('Ending while it connects', async () => { events.length = 0; FluvioCall.start(); FluvioCall.end(); await wait(1500); same(states(), 'connecting ended'); });
+    await test('A failed start: error, then ended', async () => { webhook = false; events.length = 0; FluvioCall.start(); await wait(500); same(states(), 'connecting error ended'); same(events[1].message, 'Couldn’t connect'); webhook = true; });
+    await test('End without a call does nothing', () => { events.length = 0; FluvioCall.end(); same(states(), ''); });
+    await test('Nothing went anywhere else', () => same(stray.join(), ''));
+    const failed = results.filter((r) => r[1]);
+    for (const [name, error] of results) { const li = create('li'); li.textContent = (error ? 'FAIL ' : 'ok ') + name + (error ? ': ' + error : ''); document.getElementById('output').append(li); }
+    document.getElementById('summary').textContent = `${kind}: ${results.length - failed.length} of ${results.length} passed`;
+    document.body.dataset.done = failed.length;
+  </script>
+</body>
+</html>

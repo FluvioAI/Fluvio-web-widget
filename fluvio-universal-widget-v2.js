@@ -6,6 +6,10 @@
  * <script src="https://your-domain.com/fluvio-universal-widget.js" 
  *         data-webhook="https://hook.us2.make.com/your-webhook"
  *         data-project-id="project_your_project_id"></script>
+ *
+ * Once an agent's widget has been saved on the Web Widget page of the FluvioAI dashboard, this file shows that widget
+ * (fluvio-orb-widget.js, beside it) with the saved look, so websites that have this tag never need new code.
+ * With nothing saved, or when the dashboard or that file can't be reached, it shows its own design, as it always did.
  */
 
 (function() {
@@ -1621,6 +1625,46 @@
 
   }
 
+  // ── The widget saved on the dashboard ───────────────────────────────────────
+  const LOOKS = currentScript?.getAttribute('data-settings') || 'https://fluvioai-dashboard.onrender.com/widget/look/';
+  const isSaved = (look) => Boolean(look) && typeof look === 'object' && typeof look.color === 'string'; // without one, the answer has at most the agent's name
+
+  // Waits only briefly, so a website is never long without its widget. The last answer is kept in the visitor's
+  // browser under the same name as in fluvio-orb-widget.js, so an outage doesn't bring the old design back.
+  async function savedLook() {
+    if (!config.projectId || !isValidWebhookUrl(LOOKS)) return null;
+    const key = 'fluvio-look-' + config.projectId;
+    let kept = null;
+    try { kept = JSON.parse(localStorage.getItem(key)); } catch { /* storage is blocked or unreadable */ }
+    const fresh = (async () => {
+      const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 15000);
+      try {
+        const response = await fetch(LOOKS + encodeURIComponent(config.projectId), { signal: abort.signal, credentials: 'omit', cache: 'no-cache' });
+        if (!response.ok) return null;
+        const look = await response.json();
+        try { localStorage.setItem(key, JSON.stringify(look)); } catch { /* as above */ }
+        return look;
+      } catch { return null; } finally { clearTimeout(timer); }
+    })();
+    const look = await withTimeout(fresh, kept ? 1500 : 2500, null) || kept;
+    return isSaved(look) ? look : null;
+  }
+
+  // Passes this tag's own settings on, with the look that was just read, so it isn't asked for twice.
+  function showSaved(look) {
+    return new Promise((resolve) => {
+      const script = document.createElement('script');
+      for (const { name, value } of currentScript.attributes) if (name.startsWith('data-')) script.setAttribute(name, value);
+      if (currentScript.nonce) script.nonce = currentScript.nonce;
+      script.fluvioLook = look;
+      script.onload = () => resolve(script.fluvioTaken === true); // a copy of that file from before 2027, kept in a cache, draws nothing here
+      script.onerror = () => resolve(false);
+      script.src = new URL('fluvio-orb-widget.js', /fluvio-universal-widget/.test(currentScript.src) ? currentScript.src : 'https://fluvioai.github.io/Fluvio-web-widget/');
+      document.head.appendChild(script);
+    });
+  }
+  const asked = savedLook(); // while the page is still loading
+
   // Main initialization
   async function init() {
     // C3: Validate webhook URL before doing anything
@@ -1635,6 +1679,9 @@
     }
 
     try {
+      const look = await asked;
+      if (look && await showSaved(look)) return;
+
       injectStyles();
       const elements = createWidget();
 
