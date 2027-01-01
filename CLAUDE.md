@@ -14,7 +14,7 @@ Two IIFE scripts, each self-contained with no shared modules: the file that webs
 
 The redesigned floating widget. Client websites load this file, so its address and its attributes must keep working.
 
-**Saved widgets:** `savedLook()` asks the dashboard for the agent's saved look (`/widget/look/<id>`, or `data-settings`). If one was saved (it has a `color`), `showSaved()` loads `fluvio-orb-widget.js` from the same folder with this tag's attributes and the look as `script.fluvioLook`, and nothing below runs. Otherwise, and whenever something fails, the old design is drawn as before. A tag with `data-mode="voice"` or `"chat"` keeps that. Tests: `old-install-tests.html` (needs a local server).
+**Saved widgets:** `savedLook()` asks the dashboard for the agent's saved look (`/widget/look/<id>`, or `data-settings`). If one was saved (it has a `color`), `showSaved()` loads `fluvio-orb-widget.js` from the same folder with this tag's attributes and the look as `script.fluvioLook`, and nothing below runs. Otherwise, and whenever something fails, the old design is drawn as before. This is the one file that is given out (Av, 2027-01-01): the dashboard's install code is this file with only `data-project-id`. Without `data-webhook` it uses FluvioAI's own and shows the new design also before anything is saved. A tag with `data-mode="voice"` or `"chat"` keeps that. Tests: `old-install-tests.html` (needs a local server).
 
 Its own design, described below, shows only where no widget was saved for the agent yet, or when something can't be reached. New design work goes in `fluvio-orb-widget.js`.
 
@@ -46,7 +46,7 @@ Its own design, described below, shows only where no widget was saved for the ag
 **Call timer:** `startTimer()` / `stopTimer()` — updates `#fluvio-timer` every second
 
 ### `fluvio-orb-widget.js` — New design
-Client websites get it through `fluvio-universal-widget-v2.js` once a widget was saved for their agent, or with its own one-line tag. Same webhook contract and Retell loading as v2.
+Client websites get it through `fluvio-universal-widget-v2.js` once a widget was saved for their agent, or at once with the one-line tag. A tag that loads this file directly (given out until 2027-01-01) keeps working. Same webhook contract and Retell loading as v2.
 - One start screen (orb, headline, talk button, message box) instead of tabs. `render()` derives everything visible from `view`, `call`, `voiceReady` and `muted`; `resetCall()` is the only way back to the start screen.
 - Orb is a WebGL shader in four shades of `data-color` (no other hue), with a CSS gradient fallback. It draws only while visible.
 - Install: one line with only `data-project-id`. The look and wording are saved on the FluvioAI dashboard's Web Widget page; `loadLook()` reads them from `data-settings` (default: the dashboard's `/widget/look/<id>`) before anything is drawn, and they win over the attributes. They can never change the webhook or the project. `orb-widget-demo.html` runs this file as the live demo on that page, with settings that aren't saved yet; it relies on the ids `fluvio-fab` and `fluvio-call-button`, the button's `end` class and the `/widget/look/` address.
@@ -68,7 +68,7 @@ Client websites get it through `fluvio-universal-widget-v2.js` once a widget was
 
 | Attribute | Default | Notes |
 |-----------|---------|-------|
-| `data-webhook` | — | Required. Must be `https://` |
+| `data-webhook` | FluvioAI's own | Must be `https://`. Left out in the one-line tag |
 | `data-project-id` | — | Required |
 | `data-color` | `#347D9B` | Drives all UI color including orb palette |
 | `data-mode` | `dual` | `dual \| voice \| chat` |

@@ -19,10 +19,10 @@
     const same = (a, b) => ok(a === b, `expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
 
     // `dash` is what the dashboard does: an answer, a status, 'hang' or 'down'. `gone`: what is loaded in place of the new widget's file.
-    async function site({ dash, attrs = '', kept, gone = '', tags = 1 }) {
+    async function site({ dash, attrs = '', kept, gone = '', tags = 1, line = false }) {
       const id = `T${run}${n++}`, frame = document.createElement('iframe');
       if (kept) localStorage.setItem(`fluvio-look-${id}`, JSON.stringify(kept));
-      const tag = `<script src="fluvio-universal-widget-v2.js" data-webhook="https://hook.example.com/client" data-project-id="${id}" data-title="Tag title" data-agent-name="Ava" data-company-name="Bright" ${attrs}><\/script>`;
+      const tag = line ? `<script src="fluvio-universal-widget-v2.js" data-project-id="${id}" async><\/script>` : `<script src="fluvio-universal-widget-v2.js" data-webhook="https://hook.example.com/client" data-project-id="${id}" data-title="Tag title" data-agent-name="Ava" data-company-name="Bright" ${attrs}><\/script>`;
       frame.srcdoc = `<!DOCTYPE html><html><head><script type="importmap">{"imports":{"https://esm.sh/retell-client-js-sdk@3.0.2?deps=livekit-client@2.5.1":"data:text/javascript,export class RetellWebClient{on(){}startCall(o){window.started=o}stopCall(){}mute(){}unmute(){}}"}}<\/script></head><body style="background:#fff"><script>
         window.sent = []; window.asked = 0; const dash = ${JSON.stringify(dash)};
         window.fetch = async (url, o) => {
@@ -57,6 +57,10 @@
       'Dashboard says nothing is saved any more: the old design again': async () => same((await site({ dash: {}, kept: SAVED })).design, 'old'),
       'The new widget’s file can’t be loaded: the old design': async () => { const s = await site({ dash: SAVED, gone: 'missing.js' }); same(s.design, 'old'); same(s.count, 1); },
       'A cached copy of the new widget’s file from before: the old design': async () => { const s = await site({ dash: SAVED, gone: 'data:text/javascript,/* it saw that a widget was there, and stopped */' }); same(s.design, 'old'); same(s.count, 1); },
+      'One-line tag, nothing saved: the new design, and a call goes to FluvioAI': async () => { const s = await site({ dash: { agentName: 'Marissa' }, line: true }); same(s.design, 'new'); same(s.$('title').textContent, 'AI Assistant'); s.$('fab').click(); same(s.$('call-button').textContent, 'Talk to Marissa'); s.$('call-button').click(); await wait(100); same(s.w.sent[0][0], 'https://hook.us2.make.com/8inld3fbsnclj96ucur12awsbyjmsxb5'); same(s.w.sent[0][1].project_id, s.id); },
+      'One-line tag, saved: the saved look': async () => { const s = await site({ dash: SAVED, line: true }); same(s.design, 'new'); same(s.$('title').textContent, 'Saved title'); },
+      'One-line tag, dashboard down: still the new design': async () => same((await site({ dash: 'down', line: true })).design, 'new'),
+      'One-line tag, the new widget’s file can’t be loaded: still a widget': async () => same((await site({ dash: SAVED, line: true, gone: 'missing.js' })).design, 'old'),
       'An unusable answer: the old design': async () => { for (const dash of [[], 'text', null, { color: 7 }]) same((await site({ dash })).design, 'old'); },
       'The tag twice on a page: one widget': async () => { for (const dash of [SAVED, {}]) same((await site({ dash, tags: 2 })).count, 1); },
     };

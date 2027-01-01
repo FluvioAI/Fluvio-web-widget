@@ -399,8 +399,7 @@
       await sleep(500);
       const btn = getCallBtn();
       if (btn && !btn.disabled) {
-        btn.click();
-        await sleep(50);
+        btn.click(); // read at once: the made-up webhook can refuse within 50 ms
         const status = getStatus()?.textContent;
         assertContains(status, 'Connecting', 'Status should show Connecting after click');
       }
@@ -666,8 +665,11 @@
   </script>
 
   <script>
-    // Run after widget has had time to initialize
-    setTimeout(runTests, 400);
+    // The widget asks the dashboard for a saved look and loads the call software first. It reacts once the call button is on.
+    const began = Date.now(), ready = setInterval(() => {
+      const button = document.getElementById('fluvio-call-button');
+      if ((button && !button.disabled) || Date.now() - began > 20000) { clearInterval(ready); setTimeout(runTests, 400); }
+    }, 50);
   </script>
 </body>
 </html>

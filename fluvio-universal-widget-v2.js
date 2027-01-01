@@ -3,10 +3,10 @@
  * Deploy to any website with a single script tag
  * 
  * Usage:
- * <script src="https://your-domain.com/fluvio-universal-widget.js" 
- *         data-webhook="https://hook.us2.make.com/your-webhook"
- *         data-project-id="project_your_project_id"></script>
+ * <script src="https://fluvioai.github.io/Fluvio-web-widget/fluvio-universal-widget-v2.js" data-project-id="your_project_id" async></script>
  *
+ * That one line always shows the widget chosen on the FluvioAI dashboard. Websites from before have a longer tag, with data-webhook
+ * and the look and wording as attributes. It keeps working:
  * Once an agent's widget has been saved on the Web Widget page of the FluvioAI dashboard, this file shows that widget
  * (fluvio-orb-widget.js, beside it) with the saved look, so websites that have this tag never need new code.
  * With nothing saved, or when the dashboard or that file can't be reached, it shows its own design, as it always did.
@@ -18,8 +18,11 @@
   // Capture script reference synchronously before any async work (document.currentScript is null after defer/async)
   const currentScript = document.currentScript || document.querySelector('script[src*="fluvio-universal-widget"]');
 
+  // The one-line tag from the dashboard has no webhook: FluvioAI's own is used, which every page with a widget shows anyway
+  const oneLine = Boolean(currentScript) && !currentScript.hasAttribute('data-webhook');
+
   const config = {
-    webhook:      currentScript?.getAttribute('data-webhook') || '',
+    webhook:      oneLine ? 'https://hook.us2.make.com/8inld3fbsnclj96ucur12awsbyjmsxb5' : currentScript?.getAttribute('data-webhook') || '',
     projectId:    currentScript?.getAttribute('data-project-id') || '',
     agentId:      currentScript?.getAttribute('data-agent-id') || '',       // Deprecated
     voiceAgentId: currentScript?.getAttribute('data-voice-agent-id') || '', // Deprecated
@@ -1646,8 +1649,7 @@
         return look;
       } catch { return null; } finally { clearTimeout(timer); }
     })();
-    const look = await withTimeout(fresh, kept ? 1500 : 2500, null) || kept;
-    return isSaved(look) ? look : null;
+    return await withTimeout(fresh, kept ? 1500 : 2500, null) || kept;
   }
 
   // Passes this tag's own settings on, with the look that was just read, so it isn't asked for twice.
@@ -1680,7 +1682,7 @@
 
     try {
       const look = await asked;
-      if (look && await showSaved(look)) return;
+      if ((oneLine || isSaved(look)) && await showSaved(look || {})) return; // one line: as the dashboard's demo shows it, also before anything is saved
 
       injectStyles();
       const elements = createWidget();
